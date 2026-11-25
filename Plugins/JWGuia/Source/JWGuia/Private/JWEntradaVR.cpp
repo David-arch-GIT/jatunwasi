@@ -161,10 +161,20 @@ static UEnhancedInputLocalPlayerSubsystem* JWSubsistemaPrueba(const UObject* Ctx
 	return S;
 }
 
+// Pruebas: "Mover" -> /Game/JWN/Input/IA_JW_Mover; o una ruta completa "/Game/.../IA_X.IA_X" (cualquier accion)
+static FString JWRutaAccionPrueba(const FString& NombreAccion)
+{
+	if (NombreAccion.StartsWith(TEXT("/")))
+	{
+		return NombreAccion;
+	}
+	return FString::Printf(TEXT("/Game/JWN/Input/IA_JW_%s.IA_JW_%s"), *NombreAccion, *NombreAccion);
+}
+
 bool UJWEntradaVR::PruebaInyectar(const UObject* WorldContextObject, const FString& NombreAccion, FVector Valor)
 {
 	UEnhancedInputLocalPlayerSubsystem* S = JWSubsistemaPrueba(WorldContextObject);
-	const UInputAction* A = LoadObject<UInputAction>(nullptr, *FString::Printf(TEXT("/Game/JWN/Input/IA_JW_%s.IA_JW_%s"), *NombreAccion, *NombreAccion));
+	const UInputAction* A = LoadObject<UInputAction>(nullptr, *JWRutaAccionPrueba(NombreAccion));
 	if (!S || !A)
 	{
 		return false;
@@ -176,7 +186,7 @@ bool UJWEntradaVR::PruebaInyectar(const UObject* WorldContextObject, const FStri
 bool UJWEntradaVR::PruebaInyectarContinuo(const UObject* WorldContextObject, const FString& NombreAccion, FVector Valor, bool bIniciar)
 {
 	UEnhancedInputLocalPlayerSubsystem* S = JWSubsistemaPrueba(WorldContextObject);
-	UInputAction* A = LoadObject<UInputAction>(nullptr, *FString::Printf(TEXT("/Game/JWN/Input/IA_JW_%s.IA_JW_%s"), *NombreAccion, *NombreAccion));
+	UInputAction* A = LoadObject<UInputAction>(nullptr, *JWRutaAccionPrueba(NombreAccion));
 	if (!S || !A)
 	{
 		return false;
