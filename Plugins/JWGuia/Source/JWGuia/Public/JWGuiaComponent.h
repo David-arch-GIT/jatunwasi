@@ -186,7 +186,27 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guia|Final")
 	float VolumenMusicaCreditos = 0.6f;
+
+	/** Cierre adaptable: minimo de tiempo en el salon antes de cerrar (s, desde que empieza el final). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guia|Final") float CierreMinimo = 40.f;
+	/** Si nadie conversa con Adela (ni suena una voz) durante este tiempo, se cierra (s). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guia|Final") float CierreSilencio = 20.f;
+	/** Aviso con campanas lejanas si el visitante sigue conversando (s). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guia|Final") float CierreAviso = 105.f;
+	/** Cierre aunque se este conversando (espera a que Adela termine la frase, hasta +20 s). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guia|Final") float CierreMaximo = 120.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guia|Final") TObjectPtr<USoundBase> SonidoCampanas = nullptr;
+
+	/** Pruebas: estado del cierre. */
+	UFUNCTION(BlueprintCallable, Category = "Guia|Final") FString EstadoCierre() const;
 private:
+	void ComprobarCierre();
+	bool bCierreHecho = false;
+	bool bCampanasCierre = false;
+	bool bFinalVisto = false;
+	float UltimaActividad = 0.f;
+	float TMostrarCreditos = -1.f;
+	float TFinalInicio = 0.f;
 
 	UPROPERTY(Transient)
 	TObjectPtr<USkeletalMeshComponent> Malla = nullptr;

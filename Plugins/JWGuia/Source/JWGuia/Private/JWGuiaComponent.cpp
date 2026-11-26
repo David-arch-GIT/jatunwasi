@@ -471,6 +471,66 @@ void UJWGuiaComponent::ComprobarReinicio(float Dt)
 	}
 }
 
+// Cierre adaptable del salon de baile (reemplaza la espera fija de 30 s del BP_GestorRecorrido):
+//  - minimo CierreMinimo s; si nadie conversa con Adela ni suena una voz durante CierreSilencio s -> cierra
+//  - si el visitante sigue conversando: campanas lejanas a los CierreAviso s y cierre a los CierreMaximo s,
+//    esperando a que Adela termine la frase (como maximo +20 s). Cierre = mismo efecto que el BP:
+//    FadeFinal visible + MPC_Final.T0 y, 3.5 s despues, CreditosFinal visible (album de recuerdos).
+void UJWGuiaComponent::ComprobarCierre()
+{
+	static UMaterialParameterCollection* MPC = nullptr;
+	if (!MPC) MPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/JWN/FX/MPC_Final.MPC_Final"));
+	if (!MPC) return;
+	const float Now = UGameplayStatics::GetTimeSeconds(this);
+	APawn* P = UGameplayStatics::GetPlayerPawn(this, 0);
+	auto Comp = [P](const TCHAR* Prefijo) -> USceneComponent*
+	{
+		if (!P) return nullptr;
+		TArray<USceneComponent*> Cs; P->GetComponents<USceneComponent>(Cs);
+		for (USceneComponent* C : Cs) { if (C && C->GetName().StartsWith(Prefijo)) return C; }
+		return nullptr;
+	};
+	if (bCierreHecho)
+	{
+		if (TMostrarCreditos > 0.f && Now >= TMostrarCreditos)
+		{
+			TMostrarCreditos = -1.f;
+			if (USceneComponent* Cr = Comp(TEXT("CreditosFinal"))) Cr->SetVisibility(true);
+		}
+		return;
+	}
+	const float TF = UKismetMaterialLibrary::GetScalarParameterValue(this, MPC, FName(TEXT("TF")));
+	if (TF > 100000.f || TF > Now) return; // el final aun no empezo
+	if (!bFinalVisto) { bFinalVisto = true; TFinalInicio = TF; UltimaActividad = TF; }
+	// si el BP (u otra via) ya mostro el fundido, no repetir
+	if (USceneComponent* Fd = Comp(TEXT("FadeFinal"))) { if (Fd->IsVisible()) { bCierreHecho = true; return; } }
+	const float T = Now - TFinalInicio;
+	const bool bOcupado = ConvaiOcupado() || OtraVozSonando() || AdelaHablando();
+	if (bOcupado) UltimaActividad = Now;
+	const float Silencio = Now - UltimaActividad;
+	if (!bCampanasCierre && T >= CierreAviso && Silencio < CierreSilencio)
+	{
+		bCampanasCierre = true;
+		if (SonidoCampanas) UGameplayStatics::PlaySound2D(this, SonidoCampanas, 0.55f);
+		UE_LOG(LogTemp, Log, TEXT("JWGuia: campanas de cierre (t=%.0f s)"), T);
+	}
+	const bool bCerrar = (T >= CierreMinimo && Silencio >= CierreSilencio && !bOcupado)
+		|| (T >= CierreMaximo && !bOcupado)
+		|| (T >= CierreMaximo + 20.f);
+	if (!bCerrar) return;
+	bCierreHecho = true;
+	if (USceneComponent* Fd = Comp(TEXT("FadeFinal"))) Fd->SetVisibility(true);
+	UKismetMaterialLibrary::SetScalarParameterValue(this, MPC, FName(TEXT("T0")), Now);
+	TMostrarCreditos = Now + 3.5f;
+	UE_LOG(LogTemp, Log, TEXT("JWGuia: cierre del salon a los %.0f s (silencio %.0f s)"), T, Silencio);
+}
+
+FString UJWGuiaComponent::EstadoCierre() const
+{
+	return FString::Printf(TEXT("visto=%d hecho=%d campanas=%d t=%.1f ultima_act=%.1f"), bFinalVisto ? 1 : 0, bCierreHecho ? 1 : 0, bCampanasCierre ? 1 : 0,
+		bFinalVisto ? UGameplayStatics::GetTimeSeconds(this) - TFinalInicio : -1.f, UltimaActividad);
+}
+
 void UJWGuiaComponent::IniciarAlbum()
 {
 	// 1) el material del album (M_AlbumCreditos) cuenta el tiempo desde este instante (MPC_Final.TC)
@@ -558,6 +618,7 @@ void UJWGuiaComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 
 	// Reinicio del recorrido (pedido de la usuaria 2026-11-24): con los creditos finales visibles al menos
 	// 4 s, el boton A o el gatillo derecho recargan el mapa desde el inicio.
+	ComprobarCierre();
 	ComprobarReinicio(Dt);
 
 #if !UE_BUILD_SHIPPING
