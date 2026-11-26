@@ -176,6 +176,17 @@ private:
 	TObjectPtr<USceneComponent> CreditosVis = nullptr;
 	float TCreditos = 0.f;
 	bool bReiniciando = false;
+	bool bAlbumIniciado = false;
+	void IniciarAlbum();
+
+public:
+	/** Cierre: musica del album de recuerdos y creditos (el vals del salon, tag ValsSalon, se apaga con fundido). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guia|Final")
+	TObjectPtr<USoundBase> MusicaCreditos = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guia|Final")
+	float VolumenMusicaCreditos = 0.6f;
+private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<USkeletalMeshComponent> Malla = nullptr;

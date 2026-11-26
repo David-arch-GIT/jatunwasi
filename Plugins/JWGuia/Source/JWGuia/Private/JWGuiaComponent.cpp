@@ -17,6 +17,8 @@
 #include "InputCoreTypes.h"
 #include "JWEntradaVR.h"
 #include "UObject/UObjectIterator.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialParameterCollection.h"
 
 UJWGuiaComponent::UJWGuiaComponent()
 {
@@ -455,6 +457,11 @@ void UJWGuiaComponent::ComprobarReinicio(float Dt)
 		TCreditos = 0.f;
 		return;
 	}
+	if (!bAlbumIniciado)
+	{
+		bAlbumIniciado = true;
+		IniciarAlbum();
+	}
 	TCreditos += Dt;
 	if (TCreditos >= 4.f && (bA || bG))
 	{
@@ -462,6 +469,37 @@ void UJWGuiaComponent::ComprobarReinicio(float Dt)
 		UE_LOG(LogTemp, Log, TEXT("JWGuia: reinicio del recorrido solicitado tras los creditos"));
 		UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)));
 	}
+}
+
+void UJWGuiaComponent::IniciarAlbum()
+{
+	// 1) el material del album (M_AlbumCreditos) cuenta el tiempo desde este instante (MPC_Final.TC)
+	if (UMaterialParameterCollection* MPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/JWN/FX/MPC_Final.MPC_Final")))
+	{
+		UKismetMaterialLibrary::SetScalarParameterValue(this, MPC, FName(TEXT("TC")), UGameplayStatics::GetTimeSeconds(this));
+	}
+	// 2) el vals del segundo piso se apaga con fundido: nunca suena junto con la musica del cierre
+	TArray<AActor*> Vals;
+	UGameplayStatics::GetAllActorsWithTag(this, FName(TEXT("ValsSalon")), Vals);
+	for (AActor* A : Vals)
+	{
+		TArray<UAudioComponent*> ACs;
+		if (A) A->GetComponents<UAudioComponent>(ACs);
+		for (UAudioComponent* AC : ACs)
+		{
+			if (AC) AC->FadeOut(4.f, 0.f);
+		}
+	}
+	// 3) musica del cierre (album de recuerdos + creditos) con fundido de entrada
+	USoundBase* M = MusicaCreditos ? MusicaCreditos.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/JWN/Final/SW_Musica_Creditos.SW_Musica_Creditos"));
+	if (M)
+	{
+		if (UAudioComponent* AC = UGameplayStatics::CreateSound2D(this, M, VolumenMusicaCreditos, 1.f, 0.f, nullptr, false, true))
+		{
+			AC->FadeIn(3.f, VolumenMusicaCreditos);
+		}
+	}
+	UE_LOG(LogTemp, Log, TEXT("JWGuia: album de recuerdos iniciado (vals %d, musica %s)"), Vals.Num(), M ? *M->GetName() : TEXT("-"));
 }
 
 void UJWGuiaComponent::IrAlFinal()
