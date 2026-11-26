@@ -118,5 +118,6 @@ Greca $g 724 728 600 26 $cGoldDim
 Texto $g ("Universidad Privada Franz Tamayo " + [char]0x00B7 + " Facultad de Ingenier" + [char]0x00ED + "a " + [char]0x00B7 + " Carrera de Ingenier" + [char]0x00ED + "a de Sistemas") "Segoe UI" 28 $FR $cCream 100 780 1848 50
 Texto $g ("Cochabamba " + [char]0x2013 + " Bolivia " + [char]0x00B7 + " 2026") "Segoe UI" 28 $FR $cSoft 100 836 1848 50
 Texto $g "Gracias por tu visita" "Georgia" 52 $FI $cGold 100 905 1848 80
-Texto $g ("Pulsa el bot" + [char]0x00F3 + "n A o el gatillo para volver a empezar el recorrido") "Segoe UI" 30 $FR $cSoft 100 990 1848 60
+Texto $g ("Pulsa el bot" + [char]0x00F3 + "n A o el gatillo para volver a empezar el recorrido") "Segoe UI" 30 $FR $cSoft 100 978 1848 56
+Texto $g ("Sonidos de pasos: Kenney (kenney.nl, CC0)  " + [char]0x00B7 + "  Gu" + [char]0x00ED + "a con IA: Convai") "Segoe UI" 20 $FR $cGoldDim 100 1032 1848 40
 $bm.Save($png, [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bm.Dispose(); "OK creditos_finales.png"
