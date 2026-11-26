@@ -48,11 +48,14 @@ try:
         hechas = []
         for x in sel:
             m = unreal.load_asset(x["malla"])
+            m.modify()  # sin esto el paquete no queda "sucio" y NO se guarda (1er intento: APK identico)
             m.set_minimum_lod_for_platform("Android", x["k"])
-            unreal.EditorAssetLibrary.save_loaded_asset(m)
+            unreal.EditorAssetLibrary.save_asset(x["malla"].split(".")[0], only_if_is_dirty=False)
             hechas.append([x["malla"], x["k"], m.get_minimum_lod_for_platform("Android")])
         r["aplicadas"] = hechas
 except Exception:
     r["err"] = traceback.format_exc()[:2000]
 open(OUT, "w", encoding="utf-8").write(json.dumps(r, ensure_ascii=False, indent=0))
+
+
 
