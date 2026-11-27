@@ -33,6 +33,10 @@ public:
 	virtual bool GetOptionalExtensions(TArray<const ANSICHAR*>& OutExtensions) override
 	{
 		OutExtensions.Add(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
+		// Niveles de rendimiento CPU/GPU (2026-11-26): el runtime arranca con relojes dinamicos bajos y la GPU va
+		// "al filo" (98-100 %) antes de que el sistema suba el reloj. SUSTAINED_HIGH = el nivel mas alto que el visor
+		// puede SOSTENER sin sobrecalentarse (no es BOOST). Mismo contenido, mas margen por cuadro.
+		OutExtensions.Add(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
 		return true;
 	}
 
@@ -45,7 +49,10 @@ public:
 		if (XR_FAILED(xrGetInstanceProcAddr(InInstance, "xrRequestDisplayRefreshRateFB", (PFN_xrVoidFunction*)&PfnRequest))) { PfnRequest = nullptr; }
 		if (XR_FAILED(xrGetInstanceProcAddr(InInstance, "xrEnumerateDisplayRefreshRatesFB", (PFN_xrVoidFunction*)&PfnEnumerate))) { PfnEnumerate = nullptr; }
 		if (XR_FAILED(xrGetInstanceProcAddr(InInstance, "xrGetDisplayRefreshRateFB", (PFN_xrVoidFunction*)&PfnGet))) { PfnGet = nullptr; }
-		UE_LOG(LogJWRendimientoXR, Log, TEXT("JW 72Hz: extension %s"), PfnRequest ? TEXT("disponible") : TEXT("NO disponible"));
+		PfnPerf = nullptr;
+		if (XR_FAILED(xrGetInstanceProcAddr(InInstance, "xrPerfSettingsSetPerformanceLevelEXT", (PFN_xrVoidFunction*)&PfnPerf))) { PfnPerf = nullptr; }
+		UE_LOG(LogJWRendimientoXR, Log, TEXT("JW 72Hz: extension %s; niveles CPU/GPU %s"), PfnRequest ? TEXT("disponible") : TEXT("NO disponible"),
+			PfnPerf ? TEXT("disponible") : TEXT("NO disponible"));
 	}
 
 	virtual void PostCreateSession(XrSession InSession) override
@@ -78,8 +85,17 @@ public:
 	}
 
 private:
+	void PedirNiveles(const TCHAR* Motivo)
+	{
+		if (!PfnPerf || Session == XR_NULL_HANDLE) { return; }
+		const XrResult RC = PfnPerf(Session, XR_PERF_SETTINGS_DOMAIN_CPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+		const XrResult RG = PfnPerf(Session, XR_PERF_SETTINGS_DOMAIN_GPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+		UE_LOG(LogJWRendimientoXR, Log, TEXT("JW niveles: CPU/GPU SUSTAINED_HIGH (%s) -> CPU %d, GPU %d"), Motivo, (int32)RC, (int32)RG);
+	}
+
 	void PedirFrecuencia(const TCHAR* Motivo)
 	{
+		PedirNiveles(Motivo);
 		if (!PfnRequest || Session == XR_NULL_HANDLE) { return; }
 		float Objetivo = JW_HZ_OBJETIVO;
 		// Solo pedir una frecuencia que el visor declare soportada (Quest 2: 60/72/80/90/120).
@@ -107,6 +123,7 @@ private:
 	PFN_xrRequestDisplayRefreshRateFB PfnRequest = nullptr;
 	PFN_xrEnumerateDisplayRefreshRatesFB PfnEnumerate = nullptr;
 	PFN_xrGetDisplayRefreshRateFB PfnGet = nullptr;
+	PFN_xrPerfSettingsSetPerformanceLevelEXT PfnPerf = nullptr;
 };
 
 IMPLEMENT_MODULE(FJWRendimientoXRModule, JWRendimientoXR)
