@@ -23,14 +23,23 @@ function Resumen($ls) {
     $g = $ls | ForEach-Object { [double][regex]::Match($_, 'GPU%=([\d\.]+)').Groups[1].Value }
     $lv = ($ls[-1] | Select-String 'CPU\d/GPU=[\d/]+,[\d/]+MHz').Matches.Value
     $t = [regex]::Match($ls[-1], 'Temp=([\d\.]+)').Groups[1].Value
-    "Hz=$hz FPS medio={0:N1} min={1} | GPU% medio={2:N0} max={3:N0} | niveles {4} | temp {5}C | n={6}" -f ($f | Measure-Object -Average).Average,
-        ($f | Measure-Object -Minimum).Minimum, 100 * ($g | Measure-Object -Average).Average, 100 * ($g | Measure-Object -Maximum).Maximum, $lv, $t, $ls.Count
+    # (bug 27-nov: "a, b, 100 * x" en la lista de -f se evaluaba como arreglo*numero -> error de formato; ahora variables)
+    $fm = [math]::Round(($f | Measure-Object -Average).Average, 1); $fmin = ($f | Measure-Object -Minimum).Minimum
+    $gm = [math]::Round(100 * ($g | Measure-Object -Average).Average); $gx = [math]::Round(100 * ($g | Measure-Object -Maximum).Maximum)
+    $ms = [math]::Round(($ls | ForEach-Object { [double][regex]::Match($_, 'App=([\d\.]+)ms').Groups[1].Value } | Measure-Object -Average).Average, 1)
+    "Hz=$hz FPS medio=$fm min=$fmin | GPU-ms=$ms (presupuesto 13.9) | GPU% medio=$gm max=$gx | niveles $lv | temp $($t)C | n=$($ls.Count)"
 }
 
 & $A wait-for-device
 $env:ANDROID_SERIAL = ((& $A devices) | Select-String "\tdevice$" | Select-Object -First 1).ToString().Split("`t")[0]
 Log ("==== inicio | " + ((& $A shell dumpsys battery) | Select-String 'level:').Line.Trim())
 & $A logcat -G 16M | Out-Null
+# 27-nov: el USB de la PC no alcanza a cargar con la app corriendo (bajo de 22 % a 2 %). Exigir bateria suficiente.
+$bat = [int]([regex]::Match(((& $A shell dumpsys battery) | Out-String), "level: (\d+)").Groups[1].Value)
+if ($bat -lt 40) { Log "BATERIA $bat % -> cargar el visor con su cargador de pared (>= 40 %) antes de probar"; exit 1 }
+# visor sobre la mesa: simular "puesto" para que la app corra (y no se apague la pantalla durante la prueba)
+& $A shell am broadcast -a com.oculus.vrpowermanager.prox_close | Out-Null
+& $A shell settings put system screen_off_timeout 7200000
 Log ("refreshRate por adb (vacio = no forzado, se mide lo que pide la APP): '" + (& $A shell getprop debug.oculus.refreshRate) + "'")
 $ganador = $null; $segundo = $null
 foreach ($apk in $Apks.Split(";")) {
@@ -50,7 +59,7 @@ foreach ($apk in $Apks.Split(";")) {
     $vivo = 0
     foreach ($ciclo in 1..5) {
         & $A shell am broadcast -a com.oculus.vrpowermanager.automation_disable | Out-Null; Start-Sleep 12
-        & $A logcat -c; & $A shell am broadcast -a com.oculus.vrpowermanager.prox_close | Out-Null; Start-Sleep 15
+        & $A logcat -c; & $A shell am broadcast -a com.oculus.vrpowermanager.prox_close | Out-Null; Start-Sleep 25
         $p2 = ((& $A shell pidof $PK) -split " ")[0]
         if ($p2 -eq $p -and (VrApi $p).Count -ge 3) { $vivo++ } else { Log "$apk | QUITAR/PONER ciclo $ciclo -> NO volvio (pid '$p2')"; break }
     }
