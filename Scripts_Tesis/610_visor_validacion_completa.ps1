@@ -9,7 +9,7 @@
 #   El visor no se mueve entre APKs -> la vista es la misma -> la comparacion es justa.
 #   Uso: powershell -ExecutionPolicy Bypass -File 610_visor_validacion_completa.ps1 [-Segundos 60]
 #   Resultado: Saved/ClaudeBackups/validacion_610.txt (+ logcat por APK)
-param([string]$Apks = "JatunWasiNawpakay-Shipping_METAXR_1127.apk;JatunWasiNawpakay-Shipping_VENTANANUEVA_1127.apk;JatunWasiNawpakay-Shipping_OCLUSION_1127.apk;JatunWasiNawpakay-Shipping_PERFNIVEL_1126.apk;JatunWasiNawpakay-Shipping_OPT72_CIELO_1126.apk;JatunWasiNawpakay-Shipping_MARGEN_1126.apk",
+param([string]$Apks = "JatunWasiNawpakay-Shipping_FINAL_1127.apk;JatunWasiNawpakay-Shipping_VENTANANUEVA_1127.apk;JatunWasiNawpakay-Shipping_OCLUSION_1127.apk;JatunWasiNawpakay-Shipping_PERFNIVEL_1126.apk;JatunWasiNawpakay-Shipping_OPT72_CIELO_1126.apk;JatunWasiNawpakay-Shipping_MARGEN_1126.apk",
       [int]$Segundos = 60, [string]$Respaldo = "JatunWasiNawpakay-Shipping_MARGEN_1126.apk")
 $D = "C:\Users\Mi PC\Desktop\JatunWasi_Proyectar_en_TV"; $A = "$D\adb.exe"; $env:ADB = $A
 $DIRAPK = "C:\UnrealProjects\JatunWasiNawpakay\Saved\ClaudeBackups\APKs"; $PK = "com.jatunwasi.nawpaqay"
