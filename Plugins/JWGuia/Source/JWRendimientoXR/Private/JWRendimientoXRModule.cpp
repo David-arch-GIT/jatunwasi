@@ -7,6 +7,12 @@
 #include "IOpenXRExtensionPlugin.h"
 #include "Features/IModularFeatures.h"
 #include "OpenXRCore.h"   // xrGetInstanceProcAddr dinamico (UE compila OpenXR con XR_NO_PROTOTYPES)
+#include "Containers/Ticker.h"
+#include "Engine/Engine.h"
+#include "IXRTrackingSystem.h"
+#include "OculusXRFunctionLibrary.h" // 2026-11-27: con el plugin oficial Meta XR (backend OVRPlugin) el HMD activo es
+                                     // OculusXRHMD; la frecuencia se pide por su API (las extensiones de abajo solo
+                                     // actuan si el HMD activo es el OpenXR generico de UE).
 
 DEFINE_LOG_CATEGORY_STATIC(LogJWRendimientoXR, Log, All);
 
@@ -21,11 +27,31 @@ public:
 	virtual void StartupModule() override
 	{
 		RegisterOpenXRExtensionModularFeature();
+		// Cada 2 s: si el visor no esta a 72 Hz (p. ej. tras quitarse/ponerse el visor), se vuelve a pedir 72 Hz.
+		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FJWRendimientoXRModule::VigilarHz), 2.0f);
 	}
 
 	virtual void ShutdownModule() override
 	{
+		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
 		IModularFeatures::Get().UnregisterModularFeature(GetModularFeatureName(), this);
+	}
+
+	bool VigilarHz(float)
+	{
+#if PLATFORM_ANDROID
+		// Proteccion: la libreria de Meta usa GEngine->XRSystem sin comprobar nulos. Solo actuar cuando el motor ya
+		// existe y el sistema XR activo es el de Meta (OculusXRHMD); si no, no hacer nada (p. ej. durante el arranque).
+		static const FName NombreMeta(TEXT("OculusXRHMD"));
+		if (!GEngine || !GEngine->XRSystem.IsValid() || GEngine->XRSystem->GetSystemName() != NombreMeta) { return true; }
+		const float Actual = UOculusXRFunctionLibrary::GetCurrentDisplayFrequency();
+		if (Actual > 1.f && !FMath::IsNearlyEqual(Actual, JW_HZ_OBJETIVO, 0.5f))
+		{
+			UOculusXRFunctionLibrary::SetDisplayFrequency(JW_HZ_OBJETIVO);
+			UE_LOG(LogJWRendimientoXR, Log, TEXT("JW 72Hz (MetaXR): estaba en %.0f Hz -> pedido 72"), Actual);
+		}
+#endif
+		return true;
 	}
 
 	virtual FString GetDisplayName() override { return TEXT("JWRendimientoXR"); }
@@ -119,6 +145,7 @@ private:
 		UE_LOG(LogJWRendimientoXR, Log, TEXT("JW 72Hz: pedido %.0f Hz (%s) -> resultado %d, actual %.0f Hz"), Objetivo, Motivo, (int32)Res, Actual);
 	}
 
+	FTSTicker::FDelegateHandle TickerHandle;
 	XrSession Session = XR_NULL_HANDLE;
 	PFN_xrRequestDisplayRefreshRateFB PfnRequest = nullptr;
 	PFN_xrEnumerateDisplayRefreshRatesFB PfnEnumerate = nullptr;

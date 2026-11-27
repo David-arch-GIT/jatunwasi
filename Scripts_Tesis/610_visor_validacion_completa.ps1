@@ -9,7 +9,7 @@
 #   El visor no se mueve entre APKs -> la vista es la misma -> la comparacion es justa.
 #   Uso: powershell -ExecutionPolicy Bypass -File 610_visor_validacion_completa.ps1 [-Segundos 60]
 #   Resultado: Saved/ClaudeBackups/validacion_610.txt (+ logcat por APK)
-param([string]$Apks = "JatunWasiNawpakay-Shipping_OCLUSION_1127.apk;JatunWasiNawpakay-Shipping_PERFNIVEL_1126.apk;JatunWasiNawpakay-Shipping_OPT72_CIELO_1126.apk;JatunWasiNawpakay-Shipping_MARGEN_1126.apk",
+param([string]$Apks = "JatunWasiNawpakay-Shipping_METAXR_1127.apk;JatunWasiNawpakay-Shipping_VENTANANUEVA_1127.apk;JatunWasiNawpakay-Shipping_OCLUSION_1127.apk;JatunWasiNawpakay-Shipping_PERFNIVEL_1126.apk;JatunWasiNawpakay-Shipping_OPT72_CIELO_1126.apk;JatunWasiNawpakay-Shipping_MARGEN_1126.apk",
       [int]$Segundos = 60, [string]$Respaldo = "JatunWasiNawpakay-Shipping_MARGEN_1126.apk")
 $D = "C:\Users\Mi PC\Desktop\JatunWasi_Proyectar_en_TV"; $A = "$D\adb.exe"; $env:ADB = $A
 $DIRAPK = "C:\UnrealProjects\JatunWasiNawpakay\Saved\ClaudeBackups\APKs"; $PK = "com.jatunwasi.nawpaqay"
@@ -32,11 +32,12 @@ $env:ANDROID_SERIAL = ((& $A devices) | Select-String "\tdevice$" | Select-Objec
 Log ("==== inicio | " + ((& $A shell dumpsys battery) | Select-String 'level:').Line.Trim())
 & $A logcat -G 16M | Out-Null
 Log ("refreshRate por adb (vacio = no forzado, se mide lo que pide la APP): '" + (& $A shell getprop debug.oculus.refreshRate) + "'")
-$ganador = $null
+$ganador = $null; $segundo = $null
 foreach ($apk in $Apks.Split(";")) {
     if (-not (Test-Path "$DIRAPK\$apk")) { Log "$apk -> NO EXISTE"; continue }
     Get-Process scrcpy -ErrorAction SilentlyContinue | Stop-Process -Force
     & $A shell am force-stop $PK; $ins = (& $A install -r "$DIRAPK\$apk" 2>&1 | Select-Object -Last 1)
+    $tApk = ((& $A shell date "+%Y-%m-%d %H:%M:%S") | Out-String).Trim()
     & $A logcat -c; & $A shell am start -n "$PK/com.epicgames.unreal.GameActivity" | Out-Null
     $p = $null; $k = 0
     while ($k -lt 30) { Start-Sleep 3; $k++; $p = ((& $A shell pidof $PK) -split " ")[0]; if ($p -and (VrApi $p).Count -ge 5) { break } }
@@ -44,6 +45,18 @@ foreach ($apk in $Apks.Split(";")) {
     Start-Sleep 10; & $A logcat -c; Start-Sleep $Segundos
     $sin = Resumen (VrApi $p); $fallaSin = @((& $A logcat -d -v time) | Select-String "GPU PAGE FAULT|GPU hang").Count
     Log "$apk | SIN captura: $sin | fallas GPU: $fallaSin"
+    # QUITAR/PONER el visor x5 (2026-11-27): automation_disable = sensor real (visor sobre la mesa = "quitado"),
+    # prox_close = "puesto". Tras cada ciclo la app debe seguir viva y volver a dibujar (VrApi con su pid).
+    $vivo = 0
+    foreach ($ciclo in 1..5) {
+        & $A shell am broadcast -a com.oculus.vrpowermanager.automation_disable | Out-Null; Start-Sleep 12
+        & $A logcat -c; & $A shell am broadcast -a com.oculus.vrpowermanager.prox_close | Out-Null; Start-Sleep 15
+        $p2 = ((& $A shell pidof $PK) -split " ")[0]
+        if ($p2 -eq $p -and (VrApi $p).Count -ge 3) { $vivo++ } else { Log "$apk | QUITAR/PONER ciclo $ciclo -> NO volvio (pid '$p2')"; break }
+    }
+    # solo registros de ESTA prueba (desde $tApk, hora del visor) con etiqueta de cuelgue/cierre de app
+    $anr = @((& $A shell dumpsys dropbox 2>$null) | Where-Object { $_ -match '^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (\S+)' -and $matches[1] -ge $tApk -and $matches[2] -match 'anr|crash|tombstone' }).Count
+    Log "$apk | QUITAR/PONER: $vivo/5 ciclos OK | cuelgues/cierres registrados por el sistema durante la prueba: $anr"
     & $A logcat -c
     $sc = Start-Process "$D\scrcpy.exe" -ArgumentList "--no-control","--no-audio","--max-fps=20","--video-bit-rate=4M","--max-size=1024","--window-title=JW" -WorkingDirectory $D -PassThru -WindowStyle Minimized
     $t0 = Get-Date; $cap = "OK ${Segundos}s"
@@ -52,8 +65,11 @@ foreach ($apk in $Apks.Split(";")) {
     Get-Process scrcpy -ErrorAction SilentlyContinue | Stop-Process -Force
     & $A logcat -d -v time | Out-File ("$B/logcat_610_" + $apk.Replace(".apk", ".txt")) -Encoding utf8
     Log "$apk | CON captura: $cap | $con"
-    if (-not $ganador -and $fallaSin -eq 0 -and $sin -match "Hz=72") { $ganador = $apk }
+    $estable = ($fallaSin -eq 0 -and $sin -match "Hz=72" -and $vivo -eq 5 -and $anr -eq 0)
+    if (-not $ganador -and $estable -and $cap -like "OK*") { $ganador = $apk }   # pasa TODO (incluida la captura)
+    if (-not $segundo -and $estable) { $segundo = $apk }                          # estable sin transmitir
 }
+if (-not $ganador -and $segundo) { $ganador = $segundo; Log "ninguno paso la captura; se deja el mas estable sin transmitir: $segundo" }
 if (-not $ganador) { $ganador = $Respaldo; Log "ningun APK nuevo paso -> se deja el respaldo" }
 & $A shell am force-stop $PK; $fin = (& $A install -r "$DIRAPK\$ganador" 2>&1 | Select-Object -Last 1)
 & $A shell setprop debug.oculus.refreshRate 72; & $A shell am broadcast -a com.oculus.vrpowermanager.prox_close | Out-Null

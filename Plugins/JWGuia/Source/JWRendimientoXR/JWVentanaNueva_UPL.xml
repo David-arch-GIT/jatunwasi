@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Jatun Wasi - VARIANTE DE PRUEBA (2026-11-27). Solo se incluye si se compila con la variable de entorno
+     JW_VENTANA_NUEVA=1 (ver JWRendimientoXR.Build.cs). Activa el comportamiento NUEVO de UE al perder la ventana
+     Android (EnableNewBackgroundBehavior): en vez de bloquear el hilo de eventos con GAndroidWindowLock + BlockRendering
+     (camino viejo, coincide con el cuelgue registrado en android::onSurfaceDestroyed_native al quitarse el visor /
+     abrir menus de Meta / transmitir), libera solo la swapchain de la ventana. Hay que medirlo en el visor (610). -->
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+	<gameActivityPostConfigRulesAdditions>
+		<insert>
+		variables.put("EnableNewBackgroundBehavior", "true");
+		Log.debug("JW: EnableNewBackgroundBehavior=true (variante de prueba)");
+		</insert>
+	</gameActivityPostConfigRulesAdditions>
+</root>

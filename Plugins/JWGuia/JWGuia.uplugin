@@ -26,6 +26,10 @@
 		{
 			"Name": "OpenXR",
 			"Enabled": true
+		},
+		{
+			"Name": "OculusXR",
+			"Enabled": true
 		}
 	]
 }

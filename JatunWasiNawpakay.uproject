@@ -9,6 +9,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "OculusXR",
+			"Enabled": true
+		},
+		{
 			"Name": "OpenXREyeTracker",
 			"Enabled": true
 		},

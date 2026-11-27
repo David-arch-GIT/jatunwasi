@@ -63,3 +63,6 @@ Content/LevelPrototyping/
 *_BACKUP_PRE_*.umap
 
 Build/CLI_APK/
+
+# Plugin oficial Meta XR v201.0 (971 MB, de terceros): se reinstala desde developers.meta.com (UnrealMetaXRPlugin.201.0.zip) en Plugins/MetaXR
+Plugins/MetaXR/
