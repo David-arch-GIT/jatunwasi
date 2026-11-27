@@ -1,4 +1,4 @@
-# 611_ue_presupuesto_triangulos_zonas.py
+﻿# 611_ue_presupuesto_triangulos_zonas.py
 # Proyecto: Jatun Wasi Nawpa Kay (tesis VR Quest 2)
 # Fecha: 2026-11-27
 # Proposito: SOLO LECTURA. Medir ANTES de subir al visor que dibuja el visor en cada zona, con las mismas reglas del
@@ -9,8 +9,9 @@
 #   Presupuesto Meta Quest 2 de referencia: ~750k-1M triangulos por cuadro y ~200 llamadas de dibujo.
 #   No modifica nada. Salida: Saved/ClaudeBackups/611.json
 import unreal, json, math, traceback
-OUT = r"C:/UnrealProjects/JatunWasiNawpakay/Saved/ClaudeBackups/611.json"
-VDS = 0.5      # r.ViewDistanceScale (DefaultEngine.ini)
+OUT = r"C:/UnrealProjects/JatunWasiNawpakay/Saved/ClaudeBackups/611_vds%s.json" % VDS
+try: VDS
+except NameError: VDS = 1.0   # r.ViewDistanceScale (DefaultEngine.ini; era 0.5 hasta el 27-nov)
 LODS = 1.5     # r.StaticMeshLODDistanceScale
 SCREEN_MULT = 1.0  # ~ FOV del Quest 2 (proyeccion ~1 en el eje mayor)
 ZONAS = {"plaza_inicio": (391, -677, 170), "plaza_centro": (0, -1000, 170), "templo": (0, 12000, 170),
