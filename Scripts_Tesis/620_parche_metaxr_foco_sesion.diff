@@ -1,0 +1,24 @@
+﻿diff --git a/Saved/ClaudeBackups/pre_foco_1127/OculusXRHMD.cpp b/Plugins/MetaXR/Source/OculusXRHMD/Private/OculusXRHMD.cpp
+index e1769da..8191bd9 100644
+--- a/Saved/ClaudeBackups/pre_foco_1127/OculusXRHMD.cpp
++++ b/Plugins/MetaXR/Source/OculusXRHMD/Private/OculusXRHMD.cpp
+@@ -1148,7 +1148,18 @@ namespace OculusXRHMD
+ 					GEngine->SetMaxFPS(OCULUS_PAUSED_IDLE_FPS);
+ 				}
+ 
+-				if (bPrevPause != Settings->Flags.bPauseRendering)
++				// JATUN WASI 2026-11-27: un aviso del sistema (bateria baja, menu Meta, aviso de transmision) le quita el
++				// foco VR a la app. El original difundia ApplicationWillEnterBackground -> ApplicationPauseDelegate
++				// DESTRUYE la ventana de distorsion y al volver el foco InitializeSession la recrea: si eso falla la app
++				// queda colgada (sin dibujar). Para una app kiosco: con foco perdido solo se baja a 10 fps y se sigue;
++				// la sesion NO se destruye. El fondo REAL de Android (onPause) sigue su camino normal (FAppEventManager).
++				static const bool bJWMantenerSesion = true;
++				if (bJWMantenerSesion && bPrevPause != Settings->Flags.bPauseRendering)
++				{
++					GEngine->SetMaxFPS(Settings->Flags.bPauseRendering ? OCULUS_PAUSED_IDLE_FPS : 0);
++					UE_LOG(LogHMD, Log, TEXT("JW: foco VR %s -> sesion conservada"), Settings->Flags.bPauseRendering ? TEXT("perdido") : TEXT("recuperado"));
++				}
++				else if (bPrevPause != Settings->Flags.bPauseRendering)
+ 				{
+ 					APlayerController* const PC = GEngine->GetFirstLocalPlayerController(InWorldContext.World());
+ 					if (Settings->Flags.bPauseRendering)
