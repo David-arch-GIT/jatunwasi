@@ -8,6 +8,7 @@
 #include "Features/IModularFeatures.h"
 #include "OpenXRCore.h"   // xrGetInstanceProcAddr dinamico (UE compila OpenXR con XR_NO_PROTOTYPES)
 #include "Containers/Ticker.h"
+#include "Misc/App.h"
 #include "Engine/Engine.h"
 #include "IXRTrackingSystem.h"
 #include "OculusXRFunctionLibrary.h" // 2026-11-27: con el plugin oficial Meta XR (backend OVRPlugin) el HMD activo es
@@ -44,6 +45,9 @@ public:
 		// existe y el sistema XR activo es el de Meta (OculusXRHMD); si no, no hacer nada (p. ej. durante el arranque).
 		static const FName NombreMeta(TEXT("OculusXRHMD"));
 		if (!GEngine || !GEngine->XRSystem.IsValid() || GEngine->XRSystem->GetSystemName() != NombreMeta) { return true; }
+		// 2026-11-28: con un aviso del sistema delante (bateria, menu Meta, transmision) no se toca la frecuencia;
+		// se vuelve a comprobar cuando la app recupera el foco.
+		if (FApp::UseVRFocus() && !FApp::HasVRFocus()) { return true; }
 		const float Actual = UOculusXRFunctionLibrary::GetCurrentDisplayFrequency();
 		if (Actual > 1.f && !FMath::IsNearlyEqual(Actual, JW_HZ_OBJETIVO, 0.5f))
 		{

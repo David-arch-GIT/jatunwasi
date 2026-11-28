@@ -478,8 +478,11 @@ void UJWGuiaComponent::ComprobarReinicio(float Dt)
 //    FadeFinal visible + MPC_Final.T0 y, 3.5 s despues, CreditosFinal visible (album de recuerdos).
 void UJWGuiaComponent::ComprobarCierre()
 {
-	static UMaterialParameterCollection* MPC = nullptr;
-	if (!MPC) MPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/JWN/FX/MPC_Final.MPC_Final"));
+	// 2026-11-28: puntero DEBIL (antes crudo y estatico: si el recolector liberaba el MPC tras reiniciar el recorrido
+	// quedaba colgando -> posible cierre de la app).
+	static TWeakObjectPtr<UMaterialParameterCollection> MPCDebil;
+	if (!MPCDebil.IsValid()) MPCDebil = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/JWN/FX/MPC_Final.MPC_Final"));
+	UMaterialParameterCollection* MPC = MPCDebil.Get();
 	if (!MPC) return;
 	const float Now = UGameplayStatics::GetTimeSeconds(this);
 	APawn* P = UGameplayStatics::GetPlayerPawn(this, 0);
