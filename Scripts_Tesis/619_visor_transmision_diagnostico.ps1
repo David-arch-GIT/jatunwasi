@@ -37,6 +37,9 @@ if ($Modo -eq "evidencia") {
     Log $f "--- logcat (crash / GPU / proyeccion) ---"
     (& $A logcat -d -b crash) | Select-Object -Last 40 | ForEach-Object { Log $f $_ }
     (& $A logcat -d -v time) | Select-String "GPU PAGE FAULT|GPU hang|kgsl.*fault|MediaProjection|Cast|casting|$PK.*(died|Died|crash)|lowmemorykiller|onTrimMemory|thermal" | Select-Object -Last 60 | ForEach-Object { Log $f $_.Line }
+    Log $f "--- registro del GUARDIAN (621) ---"
+    & $A pull /sdcard/JatunWasi_guardian.log "$B\619_guardian.log" 2>&1 | Out-Null
+    if (Test-Path "$B\619_guardian.log") { Get-Content "$B\619_guardian.log" -Tail 80 | ForEach-Object { Log $f $_ } } else { Log $f "(sin registro del guardian)" }
     Log $f "--- transmision activa ahora ---"
     (& $A shell dumpsys media_projection) | Select-Object -First 15 | ForEach-Object { Log $f $_ }
     exit 0
