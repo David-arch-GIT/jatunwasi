@@ -10,7 +10,12 @@
 #   -Modo bisect : APK Development DIAG3 (acepta -ini: por am start). Con la transmision YA activa abre la app con cada
 #                  variante y vigila -Minutos (def. 3). Adaptativo: base -> sin escena -> (contenido | motor). La primera
 #                  variante que aguanta sin fallas senala la causa. Pausa el guardian durante la prueba y lo reactiva.
+#   -Modo rapido : SIN celular, automatico (~12 min): APKs Development del 26-nov (OpenXR generico, la captura por scrcpy
+#                  los colgaba en 1-5 s con la MISMA firma) -> mapa vacio (TEST_A) y luego variantes (sin escena, sin capa de
+#                  profundidad, sin oclusion, sin sync2, sin luces, sin instancias...) con scrcpy como disparador, 1 min c/u.
+#                  Al final reinstala la version FINAL con 632.
 #   Uso: powershell -ExecutionPolicy Bypass -File 639_visor_probar_transmision.ps1 -Modo final [-Apk <apk>] [-Minutos 6] [-SinInstalar]
+#        powershell -ExecutionPolicy Bypass -File 639_visor_probar_transmision.ps1 -Modo rapido [-Minutos 1]
 #        powershell -ExecutionPolicy Bypass -File 639_visor_probar_transmision.ps1 -Modo bisect [-Minutos 3] [-Variantes "nombre|args;..."]
 #   Salida: Saved/ClaudeBackups/639_<modo>_<hora>.txt y 639_logcat_<variante>_<hora>.txt
 param([string]$Modo = "final", [string]$Apk = "", [int]$Minutos = 0, [switch]$SinInstalar, [string]$Variantes = "", [switch]$NoEsperar)
@@ -136,4 +141,69 @@ if ($Modo -eq "bisect") {
     Log "==== fin del bisect. Reactiva el guardian reinstalando con el .bat FINAL (o corre 632)."
     exit 0
 }
-Log "Modo desconocido: $Modo (usa final o bisect)"; exit 2
+if ($Modo -eq "rapido") {
+    # Bisect RAPIDO y automatico (sin celular): con los APK Development del 26-nov (OpenXR generico) la captura por scrcpy
+    # colgaba la GPU en 1-5 s SIEMPRE, con la MISMA firma kgsl que hoy -> disparador rapido. 1) mapa VACIO (TEST_A):
+    # si tambien cuelga, no es el contenido. 2) DIAG_1126 con cada variante: la que NO cuelga en -Minutos (def. 1) senala
+    # la causa. Al final reinstala la version FINAL con 632 (guardian incluido). Visor con luz (seguimiento) o puesto.
+    if ($Minutos -le 0) { $Minutos = 1 }
+    $cv = "-ini:Engine:[ConsoleVariables]:"
+    $plan = @(
+        @("TEST_A_mapa_vacio_dev.apk", "vacio_base", ""),
+        @("JatunWasiNawpakay-Development_DIAG_1126.apk", "base", ""),
+        @("", "sin_escena", "${cv}ShowFlag.Rendering=0"),
+        @("", "sin_capa_profundidad", "${cv}xr.OpenXRAllowDepthLayer=0"),
+        @("", "sin_oclusion", "${cv}r.AllowOcclusionQueries=0"),
+        @("", "sin_sync2", "${cv}r.Vulkan.AllowSynchronization2=0"),
+        @("", "sin_hostquery", "${cv}r.Vulkan.AllowHostQueryReset=0"),
+        @("", "sin_luces_locales", "${cv}ShowFlag.PointLights=0 ${cv}ShowFlag.SpotLights=0"),
+        @("", "sin_instancias", "${cv}ShowFlag.InstancedStaticMeshes=0 ${cv}ShowFlag.InstancedFoliage=0 ${cv}ShowFlag.InstancedGrass=0"),
+        @("", "sin_estaticas", "${cv}ShowFlag.StaticMeshes=0"),
+        @("", "sin_translucidos", "${cv}ShowFlag.Translucency=0"),
+        @("", "sin_esqueletos", "${cv}ShowFlag.SkeletalMeshes=0")
+    )
+    $scr = { Start-Process "$D\scrcpy.exe" -ArgumentList "--no-control","--no-audio","--max-fps=20","--video-bit-rate=4M","--max-size=1024","--crop=1730:974:1934:450","--window-title=JW" -WorkingDirectory $D -PassThru -WindowStyle Minimized }
+    foreach ($paso in $plan) {
+        $apkN, $nom, $args_ = $paso
+        if ($apkN) {
+            Log "instalando $apkN"
+            & $A shell am force-stop $PK | Out-Null
+            $r = (& $A install -r "$APKS\$apkN" 2>&1 | Out-String)
+            if ($r -notmatch 'Success') { & $A uninstall $PK | Out-Null; $r = (& $A install "$APKS\$apkN" 2>&1 | Out-String) }
+            if ($r -notmatch 'Success') { Log "no se pudo instalar $apkN -> detener"; break }
+            & $A shell "touch /data/local/tmp/jw_guardian.stop" | Out-Null
+        }
+        Get-Process scrcpy -ErrorAction SilentlyContinue | Stop-Process -Force
+        & $A shell am force-stop $PK | Out-Null; Start-Sleep 3; & $A logcat -c
+        $ep0 = Epoch
+        if ($args_) { & $A shell am start -n $ACT -e cmdline "'$args_'" | Out-Null } else { & $A shell am start -n $ACT | Out-Null }
+        # esperar a que dibuje: VrApi de su pid o contador de cuadros de UE > 60 (con poca luz no hay VrApi)
+        $k = 0; $dib = $null
+        while (-not $dib -and $k -lt 30) {
+            Start-Sleep 3; $k++; $p = AppPid; $lg = LogDesde $ep0
+            $dib = Dibuja $lg $p
+            if (-not $dib) { $u = @($lg | Where-Object { $p -and $_ -match "^\s*[\d\.]+\s+$p\s" -and $_ -match '\]\[\s*(\d+)\]' }) | Select-Object -Last 1; if ($u -and "$u" -match '\]\[\s*(\d+)\]' -and [int]$matches[1] -gt 60) { $dib = "cuadro UE $($matches[1])" } }
+        }
+        if (-not $dib) { Log "==== [$nom] NO DIBUJA (sin seguimiento: pon el visor con luz) | args: $args_"; continue }
+        Start-Sleep 6
+        $sc = & $scr; $t0 = Get-Date; $res = "PASO"; $det = ""
+        while (((Get-Date) - $t0).TotalMinutes -lt $Minutos) {
+            Start-Sleep 4
+            $f = FallasGPU (LogDesde $ep0)
+            if ($f.Count) { $res = "FALLO"; $det = $f[0]; break }
+            if (-not (AppPid)) { $res = "APP_CERRADA"; break }
+        }
+        $seg = [int]((Get-Date) - $t0).TotalSeconds
+        Get-Process scrcpy -ErrorAction SilentlyContinue | Stop-Process -Force
+        if ($res -ne "PASO") { (LogDesde $ep0 | Out-String) | Out-File "$B\639_logcat_rapido_${nom}_$hora.txt" -Encoding utf8 }
+        Log ("==== [{0}] {1} a los {2} s con captura | antes: {3} | {4} | args: {5}" -f $nom, $res, $seg, $dib, $det, $args_)
+        if ($res -eq "FALLO" -and (FallasGPU (LogDesde $ep0)).Count -gt 40) { Log "!!! TORMENTA de fallas: si el visor queda congelado, apagalo FISICO (boton izquierdo 30 s) y detengo aqui"; break }
+    }
+    & $A shell am force-stop $PK | Out-Null
+    Log "reinstalando la version FINAL (632, con guardian)"
+    & $A shell "rm -f /data/local/tmp/jw_guardian.stop" | Out-Null
+    & powershell -ExecutionPolicy Bypass -File $S632 -Apk "$APKS\JatunWasiNawpakay-Shipping_TRANSMITIR_1201.apk" -Adb $A
+    Log "==== fin del modo rapido: la primera variante con PASO (si base FALLO) senala la causa"
+    exit 0
+}
+Log "Modo desconocido: $Modo (usa final, bisect o rapido)"; exit 2
