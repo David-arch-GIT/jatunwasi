@@ -19,6 +19,9 @@
 #include "UObject/UObjectIterator.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "TimerManager.h"
 
 UJWGuiaComponent::UJWGuiaComponent()
 {
@@ -81,6 +84,25 @@ void UJWGuiaComponent::BeginPlay()
 	T0 = Ahora();
 	Estado = EJWGuiaEstado::Inicio;
 	TramoActual = -1;
+
+#if !UE_BUILD_SHIPPING
+	// PRUEBA 2026-11-30 (NO existe en el APK Shipping): con -JWAutoReinicio=<segundos> en la linea de comandos el
+	// recorrido se reinicia solo (mismo OpenLevel que el boton Reiniciar y que el reinicio tras los creditos), para
+	// probar en un juego standalone de PC (que libera memoria como el visor) que reiniciar muchas veces no cierra la app.
+	float SegAuto = 0.f;
+	if (FParse::Value(FCommandLine::Get(), TEXT("JWAutoReinicio="), SegAuto) && SegAuto > 5.f && GetWorld())
+	{
+		static int32 NReinicios = 0;
+		UE_LOG(LogTemp, Warning, TEXT("JW_AUTOREINICIO mapa cargado n=%d (proximo en %.0f s)"), NReinicios, SegAuto);
+		FTimerHandle H;
+		GetWorld()->GetTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			++NReinicios;
+			UE_LOG(LogTemp, Warning, TEXT("JW_AUTOREINICIO reiniciando n=%d"), NReinicios);
+			UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)));
+		}), SegAuto, false);
+	}
+#endif
 }
 
 FVector UJWGuiaComponent::PosVisitante() const
