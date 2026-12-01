@@ -5,7 +5,7 @@
 #   Cada 10 s:
 #   - si la app murio por un ERROR (crash, ANR, memoria, senal del sistema) -> la vuelve a abrir;
 #     si la cerraron A PROPOSITO (Salir del menu, cerrar desde Meta) NO la reabre (espera a que la abran de nuevo).
-#   - si la app esta al frente pero lleva 60 s sin dibujar un cuadro (congelada) -> la cierra y la reabre.
+#   - (QUITADO 2026-12-01: deteccion de "congelada" por VrApi -> daba falsos positivos en el visor real, ver abajo.)
 #   - registra todo (y el buffer de crash de Android) en /sdcard/JatunWasi_guardian.log para diagnosticar.
 #   Se detiene: creando /data/local/tmp/jw_guardian.stop, o al reiniciar el visor.
 PK=com.jatunwasi.nawpaqay
@@ -40,28 +40,23 @@ while true; do
   pid=$(pidof $PK | cut -d" " -f1)
   if [ -z "$pid" ]; then
     if [ "$vigilando" = "1" ]; then
-      motivo=$(dumpsys activity exit-info $PK 2>/dev/null | grep -o 'reason=[0-9]* ([A-Z_]*)' | head -1)
-      log "la app se cerro: $motivo"
-      case "$motivo" in
-        *EXIT_SELF*|*USER_REQUESTED*|*USER_STOPPED*|*PACKAGE_UPDATED*)
-          log "cierre voluntario -> no se reabre"; vigilando=0 ;;
-        *)
-          evidencia; sleep 3; abrir "tras cierre por error: $motivo" ;;
+      # 2026-12-01 (visor real): el texto trae espacios ("reason=10 (USER REQUESTED) subreason=21 (FORCE STOP)") ->
+      # se decide por el NUMERO de " reason=" de la primera linea "process=" (la salida mas reciente).
+      linea=$(dumpsys activity exit-info $PK 2>/dev/null | grep -m1 ' reason=')
+      num=$(echo "$linea" | sed 's/.* reason=\([0-9]*\).*/\1/')
+      log "la app se cerro: $(echo "$linea" | grep -o ' reason=[^=]*' | head -1)"
+      case "$num" in
+        1|10|11|15|16)   # EXIT_SELF, USER_REQUESTED (force-stop), USER_STOPPED, PACKAGE_STATE_CHANGE, PACKAGE_UPDATED
+          log "cierre voluntario (reason=$num) -> no se reabre"; vigilando=0 ;;
+        *)               # CRASH 4, CRASH_NATIVE 5, ANR 6, LOW_MEMORY 3, SIGNALED 2, OTHER 13, desconocido...
+          evidencia; sleep 3; abrir "tras cierre por error (reason=$num)" ;;
       esac
     fi
     continue
   fi
   vigilando=1
-  [ "$ahora" -lt "$gracia" ] && continue
-  # congelada: al frente (resumed) pero sin cuadros nuevos de su proceso en VrApi
-  alfrente=$(dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|ResumedActivity:' | head -1 | grep -c $PK)
-  [ "$alfrente" = "0" ] && continue
-  ultimo=$(logcat -d -v epoch -s VrApi:I -t 120 2>/dev/null | grep "FPS=" | grep " $pid " | tail -1 | sed 's/^ *//' | cut -d. -f1)
-  [ -z "$ultimo" ] && ultimo=0
-  if [ $(( ahora - ultimo )) -gt 60 ]; then
-    log "app CONGELADA (al frente, $(( ahora - ultimo )) s sin dibujar) -> se reinicia"
-    evidencia
-    am force-stop $PK; sleep 3
-    abrir "tras congelamiento"
-  fi
+  # 2026-12-01 QUITADA la deteccion de "congelada": en el visor real (Horizon OS / Android 14 + plugin Meta XR) las
+  # lineas VrApi "FPS=" las escribe el proceso del sistema (vrshell), NO el de la app -> el guardian creia que la app no
+  # dibujaba y la REINICIABA a los 2 min aunque funcionaba bien (FORCE STOP visto en exit-info 15:35:42). Solo queda lo
+  # seguro: reabrir si Android informa que la app se cerro por un ERROR.
 done
