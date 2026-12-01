@@ -39,6 +39,10 @@ while true; do
   ahora=$(date +%s)
   pid=$(pidof $PK | cut -d" " -f1)
   if [ -z "$pid" ]; then
+    # 2026-12-01 (visto en el visor): justo despues de reabrir, el proceso nuevo aun no existe y exit-info devuelve el
+    # cierre del proceso ANTERIOR (el force-stop del propio guardian = reason 10) -> creia "cierre voluntario" y dejaba
+    # de vigilar. Durante la gracia tras abrir se espera a que la app arranque.
+    if [ "$vigilando" = "1" ] && [ "$ahora" -lt "$gracia" ]; then continue; fi
     if [ "$vigilando" = "1" ]; then
       # 2026-12-01 (visor real): el texto trae espacios ("reason=10 (USER REQUESTED) subreason=21 (FORCE STOP)") ->
       # se decide por el NUMERO de " reason=" de la primera linea "process=" (la salida mas reciente).
