@@ -62,16 +62,19 @@ while true; do
   # el sistema (vrshell). Por eso (fallo del 1er intento) solo se considera congelada si:
   #   1) ya la vimos dibujar con ESTE pid, 2) tiene el foco (mCurrentFocus = la app, no el menu de Meta),
   #   3) el visor esta despierto, y 4) lleva > 30 s sin lineas FPS= de su pid.
-  ultimo=$(logcat -d -v epoch -s VrApi:I -t 300 2>/dev/null | grep "FPS=" | grep " $pid " | tail -1 | sed 's/^ *//' | cut -d. -f1)
-  if [ -n "$ultimo" ] && [ $(( ahora - ultimo )) -le 15 ]; then visto="$pid"; continue; fi
+  # Cuadros de la app en los ULTIMOS 30 s, filtrando por TIEMPO (-t <epoch>). El 2o intento usaba "-t 300", que en este
+  # visor cuenta las ultimas 300 lineas de TODO el log antes de filtrar: con la transmision activa (mucho log) las lineas
+  # VrApi quedaban fuera y dio un falso "congelada" (16:19:08, la app dibujaba a 62 fps). Verificado en el visor: 31 lineas/30 s.
+  recientes=$(logcat -v epoch -s VrApi:I -t "$(( ahora - 30 )).0" 2>/dev/null | grep "FPS=" | grep -c " $pid ")
+  if [ "${recientes:-0}" -gt 0 ]; then visto="$pid"; sin=0; continue; fi
   [ "$visto" != "$pid" ] && continue
-  [ "$(dumpsys window 2>/dev/null | grep mCurrentFocus | grep -c $PK)" = "0" ] && continue
-  [ "$(dumpsys power 2>/dev/null | grep -c 'mWakefulness=Awake')" = "0" ] && continue
-  [ -z "$ultimo" ] && ultimo=0
-  if [ $(( ahora - ultimo )) -gt 30 ]; then
-    log "app CONGELADA (dibujaba con pid $pid; $(( ahora - ultimo )) s sin cuadros, con foco) -> se reinicia"
+  [ "$(dumpsys window 2>/dev/null | grep mCurrentFocus | grep -c $PK)" = "0" ] && { sin=0; continue; }
+  [ "$(dumpsys power 2>/dev/null | grep -c 'mWakefulness=Awake')" = "0" ] && { sin=0; continue; }
+  sin=$(( ${sin:-0} + 1 ))   # doble confirmacion: 2 vueltas seguidas sin cuadros (>= 40 s desde el ultimo cuadro)
+  if [ $sin -ge 2 ]; then
+    log "app CONGELADA (dibujaba con pid $pid; 0 cuadros en 30 s x2, con foco y visor despierto) -> se reinicia"
     evidencia
-    am force-stop $PK; sleep 3; visto=""
+    am force-stop $PK; sleep 3; visto=""; sin=0
     abrir "tras congelamiento"
   fi
 done
