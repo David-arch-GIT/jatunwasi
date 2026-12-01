@@ -154,6 +154,10 @@ if ($Modo -eq "rapido") {
         @("", "sin_escena", "${cv}ShowFlag.Rendering=0"),
         @("", "sin_capa_profundidad", "${cv}xr.OpenXRAllowDepthLayer=0"),
         @("", "sin_oclusion", "${cv}r.AllowOcclusionQueries=0"),
+        # el perfil Oculus_Quest2 pone AdrenoOcclusionMode=1 (pase de oclusion aparte que RECARGA la profundidad resuelta);
+        # los cvars del perfil solo se pisan con -DPCVars (prioridad de perfil), no con -ini:[ConsoleVariables]
+        @("", "oclusion_modo0", "-DPCVars=r.Mobile.AdrenoOcclusionMode=0"),
+        @("", "sin_desalojo_pso", "${cv}r.pso.evictiontime=0"),
         @("", "sin_sync2", "${cv}r.Vulkan.AllowSynchronization2=0"),
         @("", "sin_hostquery", "${cv}r.Vulkan.AllowHostQueryReset=0"),
         @("", "sin_luces_locales", "${cv}ShowFlag.PointLights=0 ${cv}ShowFlag.SpotLights=0"),
