@@ -9,13 +9,17 @@ param([string]$Ip = "192.168.0.25", [int]$BateriaMin = 45, [int]$Segundos = 150)
 $D = "C:\Users\Mi PC\Desktop\JatunWasi_Proyectar_en_TV"; $A = "$D\adb.exe"
 $B = "C:\UnrealProjects\JatunWasiNawpakay\Saved\ClaudeBackups"; $OUT = "$B\641_espera_$(Get-Date -Format MMdd_HHmm).txt"
 function Log($s) { $l = "{0} {1}" -f (Get-Date -Format HH:mm:ss), $s; Write-Host $l; $l | Add-Content $OUT -Encoding utf8 }
-$env:ANDROID_SERIAL = "${Ip}:5555"
-Log "==== 641 esperando bateria >= $BateriaMin % y la transmision del celular (adb $env:ANDROID_SERIAL)"
+Log "==== 641 esperando el visor (USB o WiFi $Ip), bateria >= $BateriaMin % y la transmision del celular"
 $n = 0
 while ($true) {
     $n++
+    # preferir el cable USB (serie del visor); si no esta, adb por WiFi
+    $lista = (& $A devices) | Out-String
+    $usb = [regex]::Match($lista, '(?m)^(1WMH\w+)\s+device').Groups[1].Value
+    if ($usb) { $env:ANDROID_SERIAL = $usb } else { $env:ANDROID_SERIAL = "${Ip}:5555" }
     $est = ((& $A get-state) 2>&1 | Out-String).Trim()
-    if ($est -ne "device") { & $A connect "${Ip}:5555" | Out-Null; Start-Sleep 20; if ($n % 15 -eq 1) { Log "sin conexion adb WiFi con el visor (reintento)" }; continue }
+    if ($est -ne "device") { if (-not $usb) { & $A connect "${Ip}:5555" | Out-Null }; Start-Sleep 20; if ($n % 15 -eq 1) { Log "visor no conectado (ni USB ni WiFi) -> sigo esperando" }; continue }
+    if ($n % 15 -eq 1) { & $A shell am broadcast -a com.oculus.vrpowermanager.prox_close | Out-Null; & $A shell settings put system screen_off_timeout 7200000 | Out-Null }   # que no se duerma sobre la mesa
     $b = (& $A shell dumpsys battery) | Out-String
     $bat = [int][regex]::Match($b, 'level: (\d+)').Groups[1].Value; $tmp = [int][regex]::Match($b, 'temperature: (\d+)').Groups[1].Value / 10
     $cast = @((& $A logcat -d -v time -t 800) | Select-String 'VrCastSessionTelemetry').Count
