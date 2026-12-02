@@ -23,6 +23,92 @@
 #include "Misc/Parse.h"
 #include "TimerManager.h"
 
+// ===== 2026-12-02: TURNO DE VOCES (pedido de la usuaria: "las narraciones y el guia chocan") =====
+// Antes: SC_Narracion (max 1, StopLowestPriority) CORTABA la voz que sonaba cuando entraba otra (al avanzar rapido, la
+// narracion del escenario cortaba a Adela o al reves). Ahora: todas las voces grabadas (clase SCL_Voz: relatos, leyendas,
+// cartelas, frases de Adela) se turnan: la que empieza mientras otra suena queda EN PAUSA y en cola, y sigue apenas
+// termina la actual (nada se corta ni se superpone; el visitante puede esperar). SC_Narracion pasa a max 8 (script 656)
+// para que el motor no corte antes de que esto actue. Lo llama el TickComponent de Adela (siempre presente en el mapa).
+namespace JWVoces
+{
+	static TWeakObjectPtr<UWorld> GMundo;
+	static TWeakObjectPtr<UAudioComponent> GActual;
+	static TArray<TWeakObjectPtr<UAudioComponent>> GCola;
+	static double GUltimo = -1.0;
+
+	static bool EsVoz(const UAudioComponent* C)
+	{
+		const USoundBase* S = C ? C->Sound.Get() : nullptr;
+		const USoundClass* K = S ? S->GetSoundClass() : nullptr;
+		return K && K->GetFName() == FName(TEXT("SCL_Voz"));
+	}
+
+	static bool EnPausa(const UAudioComponent* C)
+	{
+		return C && C->GetPlayState() == EAudioComponentPlayState::Paused;
+	}
+
+	static void Arbitrar(UWorld* W)
+	{
+		if (!W || !W->IsGameWorld())
+		{
+			return;
+		}
+		if (GMundo.Get() != W)
+		{
+			GMundo = W;
+			GActual = nullptr;
+			GCola.Reset();
+			GUltimo = -1.0;
+		}
+		const double T = W->GetTimeSeconds();
+		if (T - GUltimo < 0.03)
+		{
+			return;
+		}
+		GUltimo = T;
+		UAudioComponent* Act = GActual.Get();
+		if (Act && !Act->IsPlaying())
+		{
+			Act = nullptr;
+			GActual = nullptr;
+		}
+		GCola.RemoveAll([](const TWeakObjectPtr<UAudioComponent>& P) { return !P.IsValid() || !P->IsPlaying(); });
+		for (TObjectIterator<UAudioComponent> It; It; ++It)
+		{
+			UAudioComponent* C = *It;
+			if (!C || C->GetWorld() != W || !C->IsPlaying() || !EsVoz(C) || C == Act || EnPausa(C))
+			{
+				continue;
+			}
+			if (!Act)
+			{
+				Act = C;
+				GActual = C;
+				continue;
+			}
+			C->SetPaused(true);   // espera su turno
+			GCola.AddUnique(C);
+		}
+		if (!Act && GCola.Num() > 0)
+		{
+			UAudioComponent* Sig = GCola[0].Get();
+			GCola.RemoveAt(0);
+			if (Sig)
+			{
+				Sig->SetPaused(false);
+				GActual = Sig;
+			}
+		}
+	}
+
+	static bool HayVozSonando(const UWorld* W)
+	{
+		const UAudioComponent* A = GActual.Get();
+		return A && A->GetWorld() == W && A->IsPlaying() && !EnPausa(A);
+	}
+}
+
 UJWGuiaComponent::UJWGuiaComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
@@ -313,7 +399,8 @@ void UJWGuiaComponent::MirarDireccion(const FVector& Dir, float Dt)
 	}
 	const FRotator Cur(0.f, Owner->GetActorRotation().Yaw, 0.f);
 	const FRotator Tgt(0.f, D.Rotation().Yaw + YawOffsetMalla, 0.f);
-	Owner->SetActorRotation(FMath::RInterpTo(Cur, Tgt, Dt, 4.f));
+	// 2026-12-02: giro mas pausado (antes 4 = giros bruscos en las esquinas del camino)
+	Owner->SetActorRotation(FMath::RInterpTo(Cur, Tgt, Dt, 2.2f));
 }
 
 void UJWGuiaComponent::Mirar(const FVector& Objetivo, float Dt)
@@ -734,11 +821,16 @@ void UJWGuiaComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 		{
 			V = VelBase * 0.6f; // va lejos adelante: baja el ritmo
 		}
-		VelActual = FMath::FInterpTo(VelActual, V, Dt, 2.5f);
+		// 2026-12-02 (usuaria: "su caminar es muy brusco, no acorde a una dama de esa epoca"): arranca y frena suave
+		// (antes 2.5) y mira hacia un punto 1.8 m mas adelante del camino (anticipa las curvas: sin giros de golpe).
+		VelActual = FMath::FInterpTo(VelActual, V, Dt, 1.2f);
 		SAdela = FMath::Min(SAdela + VelActual * Dt, L);
 		FVector Dir;
 		ColocarEnRuta(SAdela, Dt, Dir);
-		MirarDireccion(Dir, Dt);
+		FVector DirAdelante;
+		const FVector Adelante = PuntoEnTramo(TramoActual, FMath::Min(SAdela + 180.f, L), DirAdelante);
+		const FVector Mira = Adelante - Owner->GetActorLocation();
+		MirarDireccion(Mira.SizeSquared2D() > 400.f ? Mira : Dir, Dt);
 		bMoviendose = VelActual > 5.f;
 		if (SAdela >= L - 1.f)
 		{
@@ -814,14 +906,23 @@ void UJWGuiaComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 	}
 	}
 
+	// Turno de voces (ver JWVoces arriba): una sola voz grabada a la vez, las demas esperan en pausa.
+	JWVoces::Arbitrar(GetWorld());
+
 	// Animacion (si Convai habla, la maneja el Blueprint: hablar/reposo)
 	if (!bOcupado)
 	{
-		if (bMoviendose)
+		// 2026-12-02: el paso se reproduce a su ritmo natural (0.85-1.2x; antes hasta 2.7x = piernas frenéticas) y con
+		// histeresis (empieza a caminar con >30 cm/s, deja de caminar con <8) para no saltar entre animaciones.
+		const UAnimSingleNodeInstance* SIa = Malla ? Malla->GetSingleNodeInstance() : nullptr;
+		const bool bYaCamina = SIa && SIa->GetAnimationAsset() == AnimWalk;
+		const bool bCaminar = bYaCamina ? VelActual > 8.f : VelActual > 30.f;
+		if (bCaminar)
 		{
-			PonerAnim(AnimWalk, FMath::Clamp(VelActual / FMath::Max(VelNaturalAnim, 1.f), 0.6f, 2.7f));
+			PonerAnim(AnimWalk, FMath::Clamp(VelActual / FMath::Max(VelNaturalAnim, 1.f), 0.85f, 1.2f));
 		}
-		else if (AdelaHablando() || (Estado == EJWGuiaEstado::Inicio && IntroSonando()))
+		else if (AdelaHablando() || (Estado == EJWGuiaEstado::Inicio && IntroSonando())
+			|| (JWVoces::HayVozSonando(GetWorld()) && DUser < 1500.f))   // gesticula mientras suena una voz cerca de ella
 		{
 			PonerAnim(AnimTalk, 1.f);
 		}
