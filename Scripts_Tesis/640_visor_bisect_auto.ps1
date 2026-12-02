@@ -21,10 +21,16 @@ function AppPid() { return (((& $A shell pidof $PK) | Out-String).Trim() -split 
 function Bateria() { $b = (& $A shell dumpsys battery) | Out-String; return @([int][regex]::Match($b, 'level: (\d+)').Groups[1].Value, ([int][regex]::Match($b, 'temperature: (\d+)').Groups[1].Value / 10)) }
 function Fallas() { return @((& $A logcat -d -v time) | Select-String 'GPU PAGE FAULT|GPU hang detected|gpu fault ctx') }
 $cv = "-ini:Engine:[ConsoleVariables]:"
+# 1-dic 20:50: orden por informacion. base (debe FALLAR) -> combo_motor (todos los ajustes de motor sospechosos a la vez:
+#   si PASA, el culpable esta entre ellos) -> sin_escena (si PASA, es contenido; si FALLA, es el motor/driver base).
+$combo = "${cv}r.AllowOcclusionQueries=0 ${cv}r.Vulkan.AllowSynchronization2=0 ${cv}r.PSOPrecaching=0 ${cv}r.pso.evictiontime=0 ${cv}r.Vulkan.EnableTransientResourceAllocator=0 ${cv}r.MobileMSAA=1 -DPCVars=r.Mobile.AdrenoOcclusionMode=0"
 $lista = @(
     "base|",
+    "combo_motor|$combo",
     "sin_escena|${cv}ShowFlag.Rendering=0",
     "sin_oclusion|${cv}r.AllowOcclusionQueries=0",
+    "sin_desalojo_pso|${cv}r.pso.evictiontime=0",
+    "sin_transitorios|${cv}r.Vulkan.EnableTransientResourceAllocator=0",
     "oclusion_modo0|-DPCVars=r.Mobile.AdrenoOcclusionMode=0",
     "msaa_1x|${cv}r.MobileMSAA=1",
     "sin_sync2|${cv}r.Vulkan.AllowSynchronization2=0",
@@ -40,7 +46,7 @@ if ($Variantes) { $lista = $Variantes.Split(";") | Where-Object { $_ } }
 & $A shell "touch /data/local/tmp/jw_guardian.stop" | Out-Null
 & $A shell am broadcast -a com.oculus.vrpowermanager.prox_close | Out-Null
 & $A shell settings put system screen_off_timeout 7200000
-Log "==== 640 bisect automatico | $($lista.Count) variantes | $Segundos s c/u | disparador: scrcpy calidad alta | salida $OUT"
+Log "==== 640 bisect automatico | $($lista.Count) variantes | $Segundos s c/u | disparador: $Disparador | salida $OUT"
 $scrArgs = @("--no-control", "--no-audio", "--max-fps=60", "--video-bit-rate=16M", "--max-size=1920", "--window-title=JW_PRUEBA")
 foreach ($v in $lista) {
     $nom, $args_ = $v.Split("|", 2)
