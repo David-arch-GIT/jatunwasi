@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Jatun Wasi - 2026-12-02: guardian y "no dormirse al quitarlo" DENTRO del APK (antes los ponia la PC por adb y se
+     perdian al reiniciar el visor).
+     1) Cada vez que la app se abre o se reanuda envia com.oculus.vrpowermanager.prox_close (lo mismo que hacia el
+        instalador por adb): el visor no se duerme al quitarlo mientras la app esta abierta.
+     2) AndroidThunkJava_JWReiniciar(): lo llama el vigilante nativo (JWRendimientoXRModule.cpp) si la app deja de dibujar
+        25 s estando al frente -> abre JWReinicioActivity (proceso aparte) que termina este proceso y vuelve a abrir la app. -->
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+	<prebuildCopies>
+		<copyFile src="$S(PluginDir)/Java/JWReinicioActivity.java" dst="$S(BuildDir)/src/com/jatunwasi/guardian/JWReinicioActivity.java" />
+	</prebuildCopies>
+
+	<androidManifestUpdates>
+		<addElements tag="application">
+			<activity android:name="com.jatunwasi.guardian.JWReinicioActivity"
+				android:process=":jwreinicio"
+				android:theme="@android:style/Theme.NoDisplay"
+				android:excludeFromRecents="true"
+				android:noHistory="true"
+				android:exported="false" />
+		</addElements>
+	</androidManifestUpdates>
+
+	<gameActivityClassAdditions>
+		<insert>
+	public void AndroidThunkJava_JWNoDormir()
+	{
+		try
+		{
+			sendBroadcast(new android.content.Intent("com.oculus.vrpowermanager.prox_close"));
+			android.util.Log.w("JWGuardian", "pedido al visor: no dormirse al quitarlo (prox_close)");
+		}
+		catch (Exception e)
+		{
+			android.util.Log.e("JWGuardian", "prox_close fallo: " + e);
+		}
+	}
+
+	public void AndroidThunkJava_JWReiniciar()
+	{
+		try
+		{
+			android.content.Intent i = new android.content.Intent(this, com.jatunwasi.guardian.JWReinicioActivity.class);
+			i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+			i.putExtra("jw_pid", android.os.Process.myPid());
+			android.util.Log.w("JWGuardian", "la app dejo de dibujar -> reinicio automatico");
+			startActivity(i);
+		}
+		catch (Exception e)
+		{
+			android.util.Log.e("JWGuardian", "no se pudo lanzar el reinicio: " + e);
+		}
+	}
+		</insert>
+	</gameActivityClassAdditions>
+
+	<gameActivityOnResumeAdditions>
+		<insert>
+		AndroidThunkJava_JWNoDormir();
+		</insert>
+	</gameActivityOnResumeAdditions>
+</root>

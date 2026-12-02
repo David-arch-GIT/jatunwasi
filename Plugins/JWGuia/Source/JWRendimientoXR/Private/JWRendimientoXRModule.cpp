@@ -15,12 +15,93 @@
                                      // OculusXRHMD; la frecuencia se pide por su API (las extensiones de abajo solo
                                      // actuan si el HMD activo es el OpenXR generico de UE).
 
+#include "CoreGlobals.h"
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/CoreDelegates.h"
+#include <atomic>
+#if PLATFORM_ANDROID
+#include "Android/AndroidApplication.h"
+#include "Android/AndroidJNI.h"
+#endif
+
 DEFINE_LOG_CATEGORY_STATIC(LogJWRendimientoXR, Log, All);
 
 namespace
 {
 	constexpr float JW_HZ_OBJETIVO = 72.0f;
 }
+
+// ===== 2026-12-02: GUARDIAN DENTRO DEL APK =====
+// Antes el guardian (621) lo dejaba corriendo la PC por adb y se perdia al reiniciar el visor. Ahora la propia app vigila
+// que siga dibujando: si estando AL FRENTE (no pausada) pasan jw.Guardian.Segundos sin un cuadro nuevo (p. ej. cuelgue de
+// GPU), llama a Java (JWGuardianApp_UPL.xml) que abre JWReinicioActivity en otro proceso: termina este y reabre la app.
+// No actua con la app en segundo plano (visor dormido, menu del sistema que pausa la actividad) ni al salir.
+static TAutoConsoleVariable<int32> CVarJWGuardian(TEXT("jw.Guardian"), 1,
+	TEXT("1 = la app se reinicia sola si deja de dibujar estando al frente (guardian dentro del APK). 0 = desactivado."), ECVF_Default);
+static TAutoConsoleVariable<float> CVarJWGuardianSegundos(TEXT("jw.Guardian.Segundos"), 25.f,
+	TEXT("Segundos sin cuadros nuevos (con la app al frente) antes de reiniciarla. Minimo 10."), ECVF_Default);
+
+static std::atomic<bool> GJWEnSegundoPlano{ false };
+
+class FJWVigilante : public FRunnable
+{
+public:
+	std::atomic<bool> bParar{ false };
+
+	virtual uint32 Run() override
+	{
+		uint64 Ultimo = 0;
+		double TUltimo = FPlatformTime::Seconds();
+		bool bArmado = false;
+		while (!bParar.load())
+		{
+			FPlatformProcess::Sleep(2.0f);
+			const double Ahora = FPlatformTime::Seconds();
+			const uint64 F = GFrameCounter;
+			if (GJWEnSegundoPlano.load() || IsEngineExitRequested() || CVarJWGuardian.GetValueOnAnyThread() == 0)
+			{
+				Ultimo = F; TUltimo = Ahora;
+				continue;
+			}
+			if (F != Ultimo)
+			{
+				Ultimo = F; TUltimo = Ahora;
+				if (F > 900) { bArmado = true; }   // ya arranco y dibujo ~12 s: recien entonces se vigila
+				continue;
+			}
+			const double Limite = FMath::Max(10.0, (double)CVarJWGuardianSegundos.GetValueOnAnyThread());
+			if (bArmado && (Ahora - TUltimo) > Limite)
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("JW guardian: %.0f s sin cuadros nuevos (cuadro %llu) -> reinicio automatico"), Ahora - TUltimo, (unsigned long long)F);
+#if PLATFORM_ANDROID
+				if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+				{
+					jmethodID Metodo = FJavaWrapper::FindMethod(Env, FJavaWrapper::GameActivityClassID, "AndroidThunkJava_JWReiniciar", "()V", false);
+					if (Metodo)
+					{
+						FJavaWrapper::CallVoidMethod(Env, FJavaWrapper::GameActivityThis, Metodo);
+					}
+				}
+#endif
+				return 0;   // un solo intento: JWReinicioActivity termina este proceso
+			}
+		}
+		return 0;
+	}
+};
+
+#if !UE_BUILD_SHIPPING
+// Solo pruebas: bloquea el hilo del juego N segundos para comprobar que el guardian reinicia la app.
+static FAutoConsoleCommand GJWSimularCongelamiento(TEXT("jw.SimularCongelamiento"), TEXT("jw.SimularCongelamiento <segundos> (solo pruebas)"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		const float S = Args.Num() ? FCString::Atof(*Args[0]) : 40.f;
+		UE_LOG(LogJWRendimientoXR, Warning, TEXT("JW guardian: simulando congelamiento de %.0f s"), S);
+		FPlatformProcess::Sleep(S);
+	}));
+#endif
 
 class FJWRendimientoXRModule : public IModuleInterface, public IOpenXRExtensionPlugin
 {
@@ -30,10 +111,22 @@ public:
 		RegisterOpenXRExtensionModularFeature();
 		// Cada 2 s: si el visor no esta a 72 Hz (p. ej. tras quitarse/ponerse el visor), se vuelve a pedir 72 Hz.
 		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FJWRendimientoXRModule::VigilarHz), 2.0f);
+#if PLATFORM_ANDROID
+		// Guardian dentro del APK (2026-12-02): solo en el visor.
+		FondoHandle = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddLambda([]() { GJWEnSegundoPlano.store(true); });
+		FrenteHandle = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddLambda([]() { GJWEnSegundoPlano.store(false); });
+		Vigilante = new FJWVigilante();
+		HiloVigilante = FRunnableThread::Create(Vigilante, TEXT("JWGuardianApp"), 0, TPri_BelowNormal);
+#endif
 	}
 
 	virtual void ShutdownModule() override
 	{
+		if (Vigilante) { Vigilante->bParar.store(true); }
+		if (HiloVigilante) { HiloVigilante->WaitForCompletion(); delete HiloVigilante; HiloVigilante = nullptr; }
+		if (Vigilante) { delete Vigilante; Vigilante = nullptr; }
+		FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(FondoHandle);
+		FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(FrenteHandle);
 		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
 		IModularFeatures::Get().UnregisterModularFeature(GetModularFeatureName(), this);
 	}
@@ -150,6 +243,10 @@ private:
 	}
 
 	FTSTicker::FDelegateHandle TickerHandle;
+	FJWVigilante* Vigilante = nullptr;
+	FRunnableThread* HiloVigilante = nullptr;
+	FDelegateHandle FondoHandle;
+	FDelegateHandle FrenteHandle;
 	XrSession Session = XR_NULL_HANDLE;
 	PFN_xrRequestDisplayRefreshRateFB PfnRequest = nullptr;
 	PFN_xrEnumerateDisplayRefreshRatesFB PfnEnumerate = nullptr;
